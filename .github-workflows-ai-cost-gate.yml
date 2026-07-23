@@ -1,0 +1,65 @@
+# .github/workflows/ai-cost-gate.yml
+name: AI Cost Gate
+
+on:
+  pull_request:
+    paths:
+      - 'src/**/*.py'
+      - 'prompts/**/*'
+      - 'agents/**/*'
+      - 'llm_calls/**/*'
+
+jobs:
+  ai-cost-check:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # Need base commit for diff
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+      
+      - name: Install dependencies
+        run: |
+          pip install pyyaml
+          # Add other dependencies as needed
+      
+      - name: Run AI Cost Impact Analysis
+        id: cost_analysis
+        run: |
+          python AICost/scripts/estimate_cost_impact.py \
+            --base-commit ${{ github.event.pull_request.base.sha }} \
+            --head-commit ${{ github.sha }} \
+            --threshold 0.20 \
+            --output github-comment \
+            --save-baseline
+        continue-on-error: true
+      
+      - name: Post Cost Impact Comment
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (fs.existsSync('cost-impact-comment.md')) {
+              const comment = fs.readFileSync('cost-impact-comment.md', 'utf8');
+              github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: comment
+              });
+            }
+      
+      - name: Check Cost Gate Status
+        run: |
+          # Re-run with exit code check
+          python AICost/scripts/estimate_cost_impact.py \
+            --base-commit ${{ github.event.pull_request.base.sha }} \
+            --head-commit ${{ github.sha }} \
+            --threshold 0.20
